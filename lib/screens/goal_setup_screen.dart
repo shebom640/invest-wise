@@ -5,25 +5,35 @@ import 'package:intl/intl.dart';
 import 'recommendation_screen.dart';
 
 class GoalSetupScreen extends StatefulWidget {
+  const GoalSetupScreen({super.key});
+
   @override
-  _GoalSetupScreenState createState() => _GoalSetupScreenState();
+  State<GoalSetupScreen> createState() => _GoalSetupScreenState();
 }
 
 class _GoalSetupScreenState extends State<GoalSetupScreen> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
   DateTime? _selectedDate;
+  bool _isFinishing = false;
 
   final GlobalKey<AnimatedListState> _listKey = GlobalKey<AnimatedListState>();
   final List<Map<String, dynamic>> _goals = [];
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
 
   void _pickDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: now,
+      initialDate: now.add(const Duration(days: 30)),
       firstDate: now,
-      lastDate: DateTime(now.year + 10),
+      lastDate: DateTime(now.year + 15),
     );
 
     if (picked != null) {
@@ -32,8 +42,8 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
   }
 
   Future<void> _addGoal() async {
-    if (_titleController.text.isEmpty ||
-        _amountController.text.isEmpty ||
+    if (_titleController.text.trim().isEmpty ||
+        _amountController.text.trim().isEmpty ||
         _selectedDate == null) return;
 
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -42,165 +52,207 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
     final goal = {
       'title': _titleController.text.trim(),
       'cost': double.tryParse(_amountController.text.trim()) ?? 0,
-      'deadline': _selectedDate!,
+      'deadline': Timestamp.fromDate(_selectedDate!),
       'createdAt': Timestamp.now(),
     };
 
-    // Add to Firestore
-    final doc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('goals')
-        .add(goal);
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('goals')
+          .add(goal);
 
-    // Add to local list and UI
-    setState(() {
-      _goals.add({...goal, 'id': doc.id});
-      _listKey.currentState?.insertItem(_goals.length - 1);
-    });
+      if (!mounted) return;
 
-    _titleController.clear();
-    _amountController.clear();
-    _selectedDate = null;
+      setState(() {
+        _goals.add({
+          'title': goal['title'],
+          'cost': goal['cost'],
+          'deadline': _selectedDate,
+          'id': doc.id
+        });
+        _listKey.currentState?.insertItem(_goals.length - 1);
+      });
+
+      _titleController.clear();
+      _amountController.clear();
+      setState(() => _selectedDate = null);
+    } catch (e) {
+      debugPrint("Error adding goal: $e");
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Failed to add goal: $e")),
+      );
+    }
   }
 
   void _finishSetup() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null) {
+    if (uid == null) return;
+
+    setState(() => _isFinishing = true);
+
+    try {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
-          .update({'setup_complete': true});
+          .set({'setup_complete': true}, SetOptions(merge: true));
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => RecommendationScreen()),
+      );
+    } catch (e) {
+      debugPrint("Error finishing setup: $e");
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Failed to finish setup: $e")),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isFinishing = false);
+      }
     }
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => RecommendationScreen()),
-    );
   }
 
   InputDecoration _input(String label) => InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: Colors.white70),
+        labelStyle: const TextStyle(color: Colors.white70),
         filled: true,
         fillColor: Colors.white.withOpacity(0.05),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.white24),
+          borderSide: const BorderSide(color: Colors.white24),
         ),
       );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Color(0xFF1E1E2E),
+      backgroundColor: const Color(0xFF1E1E2E),
       appBar: AppBar(
-        title: Text("Set Your Financial Goals"),
+        title: const Text("Set Your Financial Goals", style: TextStyle(color: Colors.white)),
         centerTitle: true,
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _goals.isEmpty ? null : _finishSetup,
-        label: Text("Finish Setup"),
-        icon: Icon(Icons.done),
-        backgroundColor: Color(0xFF2E7D32),
+        onPressed: (_goals.isEmpty || _isFinishing) ? null : _finishSetup,
+        label: _isFinishing
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              )
+            : const Text("Finish Setup", style: TextStyle(color: Colors.white)),
+        icon: _isFinishing ? null : const Icon(Icons.done, color: Colors.white),
+        backgroundColor: const Color(0xFF2E7D32),
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(20),
+        padding: const EdgeInsets.all(20),
         child: Container(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
+            gradient: const LinearGradient(
               colors: [Color(0xAA2E7D32), Color(0xAA1565C0)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: Colors.white24),
-            boxShadow: [BoxShadow(color: Colors.black38, blurRadius: 18)],
+            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 18)],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("Add New Goal",
+              const Text("Add New Goal",
                   style: TextStyle(fontSize: 22, color: Colors.white)),
-              SizedBox(height: 16),
+              const SizedBox(height: 16),
               TextField(
                 controller: _titleController,
-                decoration: _input("Goal Title"),
-                style: TextStyle(color: Colors.white),
+                decoration: _input("Goal Title (e.g., Buy Car)"),
+                style: const TextStyle(color: Colors.white),
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               TextField(
                 controller: _amountController,
                 keyboardType: TextInputType.number,
                 decoration: _input("Cost (₹)"),
-                style: TextStyle(color: Colors.white),
+                style: const TextStyle(color: Colors.white),
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Text(
                     _selectedDate == null
                         ? "No deadline selected"
                         : "Deadline: ${DateFormat('dd MMM yyyy').format(_selectedDate!)}",
-                    style: TextStyle(color: Colors.white70),
+                    style: const TextStyle(color: Colors.white70),
                   ),
-                  Spacer(),
+                  const Spacer(),
                   TextButton.icon(
                     onPressed: _pickDate,
-                    icon: Icon(Icons.calendar_today, color: Colors.white70),
-                    label: Text("Pick Deadline",
+                    icon: const Icon(Icons.calendar_today, color: Colors.white70),
+                    label: const Text("Pick Deadline",
                         style: TextStyle(color: Colors.white70)),
                   ),
                 ],
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: _addGoal,
-                icon: Icon(Icons.add),
-                label: Text("Add Goal"),
+                icon: const Icon(Icons.add, color: Colors.white),
+                label: const Text("Add Goal", style: TextStyle(color: Colors.white)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.white.withOpacity(0.1),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
               ),
-              SizedBox(height: 24),
-              Text("Your Goals",
+              const SizedBox(height: 24),
+              const Text("Your Goals",
                   style: TextStyle(fontSize: 18, color: Colors.white)),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               AnimatedList(
                 key: _listKey,
                 shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
+                physics: const NeverScrollableScrollPhysics(),
                 initialItemCount: _goals.length,
                 itemBuilder: (context, index, animation) {
                   final goal = _goals[index];
+                  final rawDeadline = goal['deadline'];
+                  DateTime deadline;
+                  if (rawDeadline is Timestamp) {
+                    deadline = rawDeadline.toDate();
+                  } else if (rawDeadline is DateTime) {
+                    deadline = rawDeadline;
+                  } else {
+                    deadline = DateTime.now();
+                  }
+
                   return SlideTransition(
                     position: animation.drive(Tween(
-                      begin: Offset(1, 0),
-                      end: Offset(0, 0),
+                      begin: const Offset(1, 0),
+                      end: const Offset(0, 0),
                     ).chain(CurveTween(curve: Curves.easeOut))),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Container(
-                        padding: EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white.withOpacity(0.08),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: Colors.white24),
                         ),
                         child: ListTile(
-                          title: Text(goal['title'],
-                              style: TextStyle(color: Colors.white)),
+                          title: Text(goal['title'] ?? 'Goal',
+                              style: const TextStyle(color: Colors.white)),
                           subtitle: Text(
-                            "₹${goal['cost']} by ${DateFormat('MMM yyyy').format(
-                              goal['deadline'] is Timestamp
-                                  ? (goal['deadline'] as Timestamp).toDate()
-                                  : goal['deadline'] as DateTime,
-                            )}",
-                            style: TextStyle(color: Colors.white70),
+                            "₹${goal['cost']} by ${DateFormat('MMM yyyy').format(deadline)}",
+                            style: const TextStyle(color: Colors.white70),
                           ),
                         ),
                       ),
@@ -215,3 +267,4 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
     );
   }
 }
+

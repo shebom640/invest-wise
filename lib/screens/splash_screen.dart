@@ -1,9 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:invest_wise/screens/home_screen.dart';
-import 'package:invest_wise/screens/initial_setup_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -16,39 +13,45 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(Duration(milliseconds: 500), _checkSession);
+    _checkSession();
   }
 
   Future<void> _checkSession() async {
-    await Firebase.initializeApp();
-    await Future.delayed(Duration(seconds: 2)); // Optional splash delay
-    final user = FirebaseAuth.instance.currentUser;
+    try {
+      await Future.delayed(const Duration(seconds: 1));
+      final user = FirebaseAuth.instance.currentUser;
 
-    if (user != null) {
-      final uid = user.uid;
-      final userDoc =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (!mounted) return;
 
-      final isSetupComplete = userDoc.data()?['setup_complete'] == true;
+      if (user != null) {
+        final uid = user.uid;
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
 
-      if (isSetupComplete) {
+        if (!mounted) return;
+
+        // Bypass initial setup screen for local demo
         Navigator.of(context).pushReplacementNamed('/home');
       } else {
-        Navigator.of(context).pushReplacementNamed('/initial-setup');
+        Navigator.of(context).pushReplacementNamed('/login');
       }
-    } else {
-      Navigator.pushReplacementNamed(context, '/login');
+    } catch (e) {
+      debugPrint("Session check error: $e");
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed('/login');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Color(0xFF2E7D32), // Emerald green
+      backgroundColor: const Color(0xFF2E7D32),
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: const [
             Icon(Icons.account_balance_wallet, size: 100, color: Colors.white),
             SizedBox(height: 20),
             CircularProgressIndicator(color: Colors.white),
@@ -61,3 +64,4 @@ class _SplashScreenState extends State<SplashScreen> {
     );
   }
 }
+

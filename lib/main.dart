@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:invest_wise/screens/goal_setup_screen.dart';
 import 'package:invest_wise/screens/home_screen.dart';
 import 'package:invest_wise/screens/initial_setup_screen.dart';
+import 'package:invest_wise/screens/recommendation_screen.dart';
 import 'package:invest_wise/screens/register_screen.dart';
 import 'package:invest_wise/screens/splash_screen.dart';
 import 'firebase_options.dart';
@@ -9,6 +12,11 @@ import 'screens/login_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await dotenv.load(fileName: ".env");
+  } catch (e) {
+    debugPrint("Dotenv load notice: $e");
+  }
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
@@ -27,31 +35,32 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme(
-          brightness: Brightness.light,
+          brightness: Brightness.dark,
           primary: primaryGreen,
           onPrimary: softWhite,
           secondary: secondaryBlue,
           onSecondary: softWhite,
-          background: Colors.transparent,
-          onBackground: Colors.black,
+          background: const Color(0xFF1B1E2C),
+          onBackground: Colors.white,
           surface: Colors.white.withOpacity(0.1),
-          onSurface: Colors.black,
-          error: Colors.red,
+          onSurface: Colors.white,
+          error: Colors.redAccent,
           onError: Colors.white,
         ),
-        scaffoldBackgroundColor: Colors.transparent,
+        scaffoldBackgroundColor: const Color(0xFF1B1E2C),
         useMaterial3: true,
       ),
-      home: SplashScreen(),
-      // initialRoute: '/splash',
+      home: const SplashScreen(),
       routes: {
-        '/splash': (context) => SplashScreen(),
-        '/login': (context) => LoginScreen(),
-        '/register': (context) => RegisterScreen(),
+        '/splash': (context) => const SplashScreen(),
+        '/login': (context) => const LoginScreen(),
+        '/register': (context) => const RegisterScreen(),
         '/home': (context) => HomeScreen(),
         '/initial-setup': (context) => InitialSetupScreen(),
-        // Add any other screens here
+        '/goal-setup': (context) => GoalSetupScreen(),
+        '/recommendation': (context) => RecommendationScreen(),
       },
     );
   }
 }
+

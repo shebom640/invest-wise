@@ -41,17 +41,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _regeneratePlan() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
     });
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     try {
       final userDoc =
           await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      final salary = userDoc.data()?['salary'] ?? 0;
-      final savings = userDoc.data()?['current_savings'] ?? 0;
+      final salary = (userDoc.data()?['salary'] as num?)?.toDouble() ?? 0.0;
+      final savings = (userDoc.data()?['current_savings'] as num?)?.toDouble() ?? 0.0;
 
       final goalSnap = await FirebaseFirestore.instance
           .collection('users')
@@ -61,27 +65,36 @@ class _HomeScreenState extends State<HomeScreen> {
 
       List<Map<String, dynamic>> goals = goalSnap.docs.map((doc) {
         final data = doc.data();
+        final rawDeadline = data['deadline'];
+        DateTime deadline;
+        if (rawDeadline is Timestamp) {
+          deadline = rawDeadline.toDate();
+        } else if (rawDeadline is DateTime) {
+          deadline = rawDeadline;
+        } else {
+          deadline = DateTime.now().add(const Duration(days: 90));
+        }
+
         return {
-          'title': data['title'],
-          'cost': data['cost'],
-          'deadline': data['deadline'] is Timestamp
-              ? (data['deadline'] as Timestamp).toDate()
-              : DateTime.now().add(Duration(days: 90)),
+          'title': data['title'] ?? 'Goal',
+          'cost': (data['cost'] as num?)?.toDouble() ?? 0.0,
+          'deadline': deadline,
         };
       }).toList();
 
       final buffer = StringBuffer();
       buffer.writeln(
-          "User has ₹$salary monthly salary and ₹$savings in savings.");
+          "User has ₹${salary.toStringAsFixed(0)} monthly salary and ₹${savings.toStringAsFixed(0)} in savings.");
       buffer.writeln("Goals:");
       for (var goal in goals) {
-        final monthsLeft =
-            (goal['deadline'].difference(DateTime.now()).inDays / 30).ceil();
+        final deadline = goal['deadline'] as DateTime;
+        final days = deadline.difference(DateTime.now()).inDays;
+        final monthsLeft = (days / 30).ceil();
         buffer.writeln(
-            "- ${goal['title']}: ₹${goal['cost']} due in $monthsLeft months.");
+            "- ${goal['title']}: ₹${goal['cost']} due in ${monthsLeft > 0 ? monthsLeft : 1} months.");
       }
       buffer
-          .writeln("Give a savings and investment plan. Assume 6% inflation.");
+          .writeln("Give a concise savings and investment plan. Assume 6% inflation.");
 
       final aiResponse =
           await GeminiService.getRecommendation(buffer.toString());
@@ -94,15 +107,18 @@ class _HomeScreenState extends State<HomeScreen> {
           .set({
         'recommendation': aiResponse,
         'updatedAt': Timestamp.now(),
-      });
+      }, SetOptions(merge: true));
 
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
     } catch (e) {
-      print("❌ Failed to regenerate plan: $e");
+      debugPrint("Failed to regenerate plan: $e");
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Failed to regenerate plan. Please try again.")),
+        const SnackBar(content: Text("Failed to regenerate plan. Please try again.")),
       );
     }
   }
@@ -111,15 +127,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() => _isLoading = true);
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     try {
       final now = DateTime.now();
       final currentMonth = DateFormat('yyyy-MM').format(now);
       final userDoc =
           await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      salary = userDoc.data()?['salary']?.toDouble() ?? 0;
-      totalSavings = userDoc.data()?['current_savings']?.toDouble() ?? 0;
+      salary = (userDoc.data()?['salary'] as num?)?.toDouble() ?? 0.0;
+      totalSavings = (userDoc.data()?['current_savings'] as num?)?.toDouble() ?? 0.0;
       totalInvestments = 0;
       totalExpenses = 0;
       expenseCategories = {};
@@ -145,7 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       for (var doc in expenseDocs) {
         final data = doc.data();
-        final amount = (data['amount'] ?? 0).toDouble();
+        final amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
         final category = data['category'] ?? 'Other';
         final subcategory = data['subcategory'] ?? 'Other';
         final title = data['title'] ?? '';
@@ -170,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
             value: entry.value,
             title: "${entry.key}\n\u20B9${entry.value.toStringAsFixed(0)}",
             radius: 60,
-            titleStyle: TextStyle(fontSize: 12, color: Colors.white),
+            titleStyle: const TextStyle(fontSize: 12, color: Colors.white),
           );
         }).toList();
 
@@ -192,20 +211,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
       goals = goalSnap.docs.map((doc) {
         final data = doc.data();
+        final rawDeadline = data['deadline'];
+        DateTime deadline;
+        if (rawDeadline is Timestamp) {
+          deadline = rawDeadline.toDate();
+        } else if (rawDeadline is DateTime) {
+          deadline = rawDeadline;
+        } else {
+          deadline = DateTime.now().add(const Duration(days: 90));
+        }
+
         return {
           'id': doc.id,
-          'title': data['title'],
-          'cost': (data['cost'] as num).toDouble(),
-          'deadline': (data['deadline'] as Timestamp).toDate(),
+          'title': data['title'] ?? 'Goal',
+          'cost': (data['cost'] as num?)?.toDouble() ?? 0.0,
+          'deadline': deadline,
         };
       }).toList();
 
+      if (!mounted) return;
       setState(() {
         aiInsight = generateInsight();
         _isLoading = false;
       });
     } catch (e) {
-      print("❌ loadData() error: $e");
+      debugPrint("❌ loadData() error: $e");
       if (!mounted) return;
       setState(() => _isLoading = false);
     }
@@ -761,10 +791,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           SizedBox(height: 10),
           goals.isEmpty
-              ? Text("No goals added yet.",
+              ? const Text("No goals added yet.",
                   style: TextStyle(color: Colors.white54))
-              : Row(
+              : Column(
                   children: goals.map((goal) => buildGoalCard(goal)).toList()),
+
           SizedBox(height: 20),
           Text("🤖 AI Insights",
               style: TextStyle(color: Colors.white, fontSize: 18)),
